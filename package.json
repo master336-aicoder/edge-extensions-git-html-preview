@@ -1,0 +1,9 @@
+{
+  "name": "git-html-preview",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Git HTML Preview 扩展打包工具",
+  "scripts": {
+    "pack": "powershell -NoProfile -ExecutionPolicy Bypass -File pack.ps1"
+  }
+}

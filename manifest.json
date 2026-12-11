@@ -1,0 +1,52 @@
+{
+  "manifest_version": 3,
+  "name": "Git HTML Preview",
+  "version": "1.0.0",
+  "description": "在 GitHub、GitLab 及各类自建 Git 站点中一键预览 HTML 文件的渲染效果。",
+  "permissions": [
+    "scripting",
+    "tabs"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "sandbox": {
+    "pages": [
+      "sandbox.html"
+    ]
+  },
+  "content_security_policy": {
+    "sandbox": "sandbox allow-scripts allow-forms allow-popups allow-modals allow-popups-to-escape-sandbox; script-src 'self' 'unsafe-inline' 'unsafe-eval' https: http: data:; object-src 'self'; child-src 'self' https: http:; connect-src 'self' https: http:; img-src 'self' https: http: data: blob:; style-src 'self' 'unsafe-inline' https: http:; font-src 'self' https: http: data:; media-src 'self' https: http: data:"
+  },
+  "action": {
+    "default_title": "预览当前页面的 HTML 文件"
+  },
+  "commands": {
+    "preview-html": {
+      "suggested_key": {
+        "default": "Alt+Shift+P"
+      },
+      "description": "预览当前 HTML 文件"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "url-utils.js",
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

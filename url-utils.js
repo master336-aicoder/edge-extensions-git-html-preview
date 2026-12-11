@@ -1,0 +1,62 @@
+(function (root) {
+  'use strict';
+
+  /** 把任意 Git 站点的“查看源文件”页 URL 转换为原始文件 URL */
+  function rawUrlFromPageUrl(pageUrl) {
+    let u;
+    try {
+      u = new URL(pageUrl);
+    } catch (e) {
+      return null;
+    }
+    if (!/^https?:$/.test(u.protocol)) return null;
+
+    const path = u.pathname;
+    let rawPath = null;
+
+    if (path.includes('/-/blob/')) {
+      // GitLab（含多层 group）
+      rawPath = path.replace('/-/blob/', '/-/raw/');
+    } else if (path.includes('/blob/')) {
+      // GitHub 及多数类 GitHub 站点
+      rawPath = path.replace('/blob/', '/raw/');
+    } else if (path.includes('/src/branch/')) {
+      // Gitea / Gogs / Bitbucket 新版
+      rawPath = path.replace('/src/branch/', '/raw/branch/');
+    } else if (path.includes('/src/tag/')) {
+      rawPath = path.replace('/src/tag/', '/raw/tag/');
+    } else if (path.includes('/src/commit/')) {
+      rawPath = path.replace('/src/commit/', '/raw/commit/');
+    } else if (path.includes('/src/')) {
+      // Bitbucket: /src/<ref>/<path>?at=...
+      rawPath = path.replace('/src/', '/raw/');
+    } else if (path.includes('/browse/')) {
+      // Bitbucket Server / Jira 风格
+      rawPath = path.replace('/browse/', '/raw/');
+    }
+
+    if (!rawPath) return null;
+    return new URL(rawPath + u.search, u.origin).href;
+  }
+
+  /** 优先使用页面上的 Raw 链接，能正确处理含斜杠的分支名 */
+  function findRawLinkInDom(doc) {
+    const links = doc.querySelectorAll('a[href]');
+    for (const a of links) {
+      const text = (a.textContent || '').trim().toLowerCase();
+      if (text !== 'raw') continue;
+      let abs;
+      try {
+        abs = new URL(a.getAttribute('href') || '', doc.location.href);
+      } catch (e) {
+        continue;
+      }
+      if (!/^https?:$/.test(abs.protocol)) continue;
+      const parts = abs.pathname.split('/').filter(Boolean);
+      if (parts.some((p) => p.toLowerCase() === 'raw')) return abs.href;
+    }
+    return null;
+  }
+
+  root.GitHtmlPreviewUrl = { rawUrlFromPageUrl, findRawLinkInDom };
+})(globalThis);

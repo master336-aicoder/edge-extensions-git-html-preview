@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HTML 预览</title>
+  <link rel="stylesheet" href="preview.css">
+</head>
+<body>
+  <header class="toolbar">
+    <div class="brand">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"></path>
+        <circle cx="12" cy="12" r="3"></circle>
+      </svg>
+      <span>HTML 预览</span>
+    </div>
+    <div class="file-name" id="file-name" title="">—</div>
+    <div class="actions">
+      <button type="button" id="btn-reload" title="重新获取并渲染">重新加载</button>
+      <button type="button" id="btn-copy" title="复制原始文件地址">复制 Raw 链接</button>
+      <a id="btn-source" href="#" target="_blank" rel="noopener noreferrer" title="在 Git 站点中查看源文件">查看源码</a>
+    </div>
+  </header>
+
+  <div class="status" id="status" role="status" aria-live="polite">正在获取文件内容…</div>
+
+  <main class="stage">
+    <iframe
+      id="frame"
+      src="sandbox.html"
+      title="HTML 渲染预览"
+      sandbox="allow-scripts allow-forms allow-popups allow-modals allow-popups-to-escape-sandbox"
+      referrerpolicy="no-referrer"
+    ></iframe>
+  </main>
+
+  <footer class="footer">
+    <span id="final-url"></span>
+    <span class="hint">沙箱预览 · 资源源：<b id="source-mode">检测中…</b></span>
+  </footer>
+
+  <script src="preview.js"></script>
+</body>
+</html>

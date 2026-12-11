@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>预览渲染沙箱</title>
+</head>
+<body>
+<script>
+  // 该页面在 manifest 的 sandbox.pages 中声明，拥有独立且宽松的 CSP，
+  // 可以执行预览 HTML 里的内联脚本与外部脚本。
+  var myGeneration = new URLSearchParams(location.search).get('g') || '';
+
+  window.addEventListener('message', function (event) {
+    if (event.source !== window.parent) return;
+    var data = event.data;
+    if (!data) return;
+
+    if (data.type === 'git-html-preview:ping') {
+      // 只回应属于当前这一代文档的 ping，避免旧文档抢先报告就绪
+      if (String(data.generation) !== myGeneration) return;
+      window.parent.postMessage({
+        type: 'git-html-preview:ready',
+        generation: data.generation
+      }, '*');
+      return;
+    }
+
+    if (data.type === 'git-html-preview:render' && typeof data.html === 'string') {
+      document.open();
+      document.write(data.html);
+      document.close();
+    }
+  });
+</script>
+</body>
+</html>
