@@ -36,7 +36,12 @@
     }
 
     if (!rawPath) return null;
-    return new URL(rawPath + u.search, u.origin).href;
+
+    // 页面 URL 的查询参数（如 ?type=ddd、?plain=1、?ref_type=heads）只影响页面视图，
+    // 生成 raw 地址时应忽略。仅保留 Bitbucket Server 的 at 参数，它携带 ref 信息。
+    const at = new URLSearchParams(u.search).get('at');
+    const suffix = at ? '?at=' + encodeURIComponent(at) : '';
+    return new URL(rawPath + suffix, u.origin).href;
   }
 
   /** 优先使用页面上的 Raw 链接，能正确处理含斜杠的分支名 */

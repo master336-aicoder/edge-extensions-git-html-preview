@@ -32,6 +32,8 @@
 
 支持扩展名：`.html`、`.htm`、`.xhtml`（不区分大小写）。
 
+**查询参数不影响识别**：例如 `xxx.html?type=ddd`、`?plain=1`、`?ref_type=heads`、`#top` 等，URL 判断只看 `pathname`（忽略 `?` 后的查询串和 `#` 后的片段），因此都能正常显示预览按钮。生成 Raw 地址时也会丢弃无关查询参数；仅保留 Bitbucket 的 `at` 参数，因为它携带分支/ref 信息。
+
 ---
 
 ## 3. 安装
