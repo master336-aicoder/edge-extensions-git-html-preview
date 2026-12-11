@@ -2,17 +2,36 @@ importScripts('url-utils.js');
 
 'use strict';
 
+function isHttpUrl(value) {
+  try {
+    const u = new URL(value);
+    return u.protocol === 'http:' || u.protocol === 'https:';
+  } catch (e) {
+    return false;
+  }
+}
+
 /**
  * 打开预览标签页。参数都经过 URLSearchParams 编码，避免特殊字符破坏查询串。
+ * 同时校验 URL 协议，拒绝 javascript: 等非 http(s) 地址。
  */
 function openPreviewTab(info) {
+  if (!info || !isHttpUrl(info.rawUrl)) return;
+
+  const page = isHttpUrl(info.pageUrl) ? info.pageUrl : '';
+  const name = typeof info.fileName === 'string' ? info.fileName.slice(0, 200) : 'preview.html';
   const query = new URLSearchParams({
-    url: info.rawUrl || '',
-    name: info.fileName || 'preview.html',
-    page: info.pageUrl || ''
+    url: info.rawUrl,
+    name: name || 'preview.html',
+    page
   });
   const previewUrl = chrome.runtime.getURL('preview.html') + '?' + query.toString();
-  chrome.tabs.create({ url: previewUrl });
+  try {
+    const result = chrome.tabs.create({ url: previewUrl });
+    if (result && typeof result.catch === 'function') result.catch(() => {});
+  } catch (e) {
+    // ignore
+  }
 }
 
 /** 从标签页 URL 兜底推导 raw 地址（未注入内容脚本或站点不支持时使用） */
@@ -30,7 +49,14 @@ async function previewActiveTab(tab) {
 
   if (!delivered) {
     // 权限页面、新标签页等无法注入内容脚本，直接用 URL 兜底推导。
-    const fallback = rawUrlFromPageUrl(tab.url || '');
+    // 注意只看 pathname，忽略 ? 查询参数与 # 片段。
+    let pathname = '';
+    try {
+      pathname = new URL(tab.url || '').pathname;
+    } catch (e) {
+      // ignore
+    }
+    const fallback = /\.(html?|xhtml)$/i.test(pathname) ? rawUrlFromPageUrl(tab.url || '') : null;
     if (fallback) {
       let fileName = 'preview.html';
       try {

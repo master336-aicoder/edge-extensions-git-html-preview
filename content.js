@@ -6,6 +6,15 @@
   window.__gitHtmlPreviewInjected = true;
 
   const HTML_RE = /\.(html?|xhtml)$/i;
+  const CANDIDATE_PATH_RE = /(blob|raw|src|browse|\.html?$|\.xhtml$)/i;
+
+  function safePathname(url) {
+    try {
+      return new URL(url).pathname;
+    } catch (e) {
+      return '';
+    }
+  }
 
   // 已申请 <all_urls>，因此任意 Git 站点（含自建 GitLab / Gitea / Bitbucket）均可使用
   function isSupportedPage(url) {
@@ -17,40 +26,63 @@
     }
   }
 
+  function getUtil() {
+    const util = globalThis.GitHtmlPreviewUrl;
+    return util && typeof util === 'object' ? util : null;
+  }
+
   /** 页面上的 Raw 链接最准确，能正确处理含斜杠的分支名 */
   function findRawLinkInDom() {
-    return GitHtmlPreviewUrl.findRawLinkInDom(document);
+    const util = getUtil();
+    if (!util || typeof util.findRawLinkInDom !== 'function') return null;
+    try {
+      return util.findRawLinkInDom(document);
+    } catch (e) {
+      return null;
+    }
   }
 
   /** 兜底：根据 blob / src / browse 等路径推导 raw 地址 */
   function rawUrlFromLocation() {
-    return GitHtmlPreviewUrl.rawUrlFromPageUrl(location.href);
+    const util = getUtil();
+    if (!util || typeof util.rawUrlFromPageUrl !== 'function') return null;
+    try {
+      return util.rawUrlFromPageUrl(location.href);
+    } catch (e) {
+      return null;
+    }
   }
 
+  // URL 未变化时不重复遍历整个 DOM 查找 Raw 链接
+  let cachedHref = null;
+  let cachedInfo = null;
+
   function getPageInfo() {
-    const u = new URL(location.href);
-    const segments = u.pathname.split('/').filter(Boolean);
-    let fileName = segments.length ? segments[segments.length - 1] : 'preview.html';
+    const href = location.href;
+    if (cachedHref === href && cachedInfo) return cachedInfo;
+
+    let fileName = 'preview.html';
     try {
-      fileName = decodeURIComponent(fileName);
+      const u = new URL(href);
+      const segments = u.pathname.split('/').filter(Boolean);
+      if (segments.length) fileName = decodeURIComponent(segments[segments.length - 1]);
     } catch (e) {
-      // keep as-is
+      // keep default
     }
-    return {
+
+    cachedInfo = {
       rawUrl: findRawLinkInDom() || rawUrlFromLocation(),
       fileName,
-      pageUrl: location.href
+      pageUrl: href
     };
+    cachedHref = href;
+    return cachedInfo;
   }
 
   function isHtmlFilePage() {
-    let pathname;
-    try {
-      pathname = new URL(location.href).pathname;
-    } catch (e) {
-      return false;
-    }
-    return isSupportedPage(location.href) && HTML_RE.test(pathname) && !!getPageInfo().rawUrl;
+    const pathname = safePathname(location.href);
+    return !!pathname && isSupportedPage(location.href) &&
+      HTML_RE.test(pathname) && !!getPageInfo().rawUrl;
   }
 
   function openPreview() {
@@ -59,7 +91,14 @@
       flashButton('未找到 Raw 地址');
       return;
     }
-    chrome.runtime.sendMessage({ type: 'open-preview', info });
+    try {
+      chrome.runtime.sendMessage({ type: 'open-preview', info }, () => {
+        // 读取 lastError，避免在扩展重载后产生未捕获异常
+        if (chrome.runtime.lastError) flashButton('预览启动失败');
+      });
+    } catch (e) {
+      flashButton('预览启动失败');
+    }
   }
 
   const BUTTON_HTML = `
@@ -102,6 +141,7 @@
     </button>
   `;
 
+  let hostEl = null;
   let buttonEl = null;
   let labelEl = null;
   let flashTimer = null;
@@ -112,27 +152,45 @@
     buttonEl.classList.add('warn');
     clearTimeout(flashTimer);
     flashTimer = setTimeout(() => {
+      if (!labelEl || !buttonEl) return;
       labelEl.textContent = '预览 HTML';
       buttonEl.classList.remove('warn');
     }, 1800);
   }
 
+  // 只在疑似 Git 源文件页面时监听 DOM 变化，避免全站点注入带来的性能开销
+  let observerActive = false;
+  const observer = new MutationObserver(scheduleSync);
+  function ensureObserver() {
+    if (observerActive) return;
+    if (!CANDIDATE_PATH_RE.test(safePathname(location.href))) return;
+    try {
+      observer.observe(document.body || document.documentElement, { childList: true, subtree: true });
+      observerActive = true;
+    } catch (e) {
+      // ignore
+    }
+  }
+
   function syncButton() {
     const visible = isHtmlFilePage();
     if (visible && !buttonEl) {
-      const host = document.createElement('div');
-      host.id = 'git-html-preview-host';
-      const shadow = host.attachShadow({ mode: 'open' });
+      hostEl = document.createElement('div');
+      hostEl.id = 'git-html-preview-host';
+      const shadow = hostEl.attachShadow({ mode: 'open' });
       shadow.innerHTML = BUTTON_HTML;
       buttonEl = shadow.querySelector('button');
       labelEl = shadow.querySelector('.label');
       buttonEl.addEventListener('click', openPreview);
-      (document.body || document.documentElement).appendChild(host);
-    } else if (!visible && buttonEl) {
-      buttonEl.getRootNode().host.remove();
+      (document.body || document.documentElement).appendChild(hostEl);
+    } else if (!visible && hostEl) {
+      hostEl.remove();
+      hostEl = null;
       buttonEl = null;
       labelEl = null;
+      clearTimeout(flashTimer);
     }
+    ensureObserver();
   }
 
   // GitHub / GitLab 都是 SPA，监听 history 变化与框架事件
@@ -152,17 +210,14 @@
     document.addEventListener(evt, syncButton);
   });
 
-  // 兜底：MutationObserver 捕获站点自行替换 DOM 的情况（全站点注入，做节流）
   let syncTimer = null;
-  const scheduleSync = () => {
+  function scheduleSync() {
     if (syncTimer) return;
     syncTimer = setTimeout(() => {
       syncTimer = null;
       syncButton();
-    }, 150);
-  };
-  const observer = new MutationObserver(scheduleSync);
-  observer.observe(document.documentElement, { childList: true, subtree: true });
+    }, 200);
+  }
 
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message && message.type === 'preview-current') {

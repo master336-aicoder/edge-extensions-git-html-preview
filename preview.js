@@ -1,9 +1,20 @@
 'use strict';
 
 const params = new URLSearchParams(location.search);
-const rawUrl = params.get('url') || '';
-const fileName = params.get('name') || 'preview.html';
-const pageUrl = params.get('page') || '';
+
+function isHttpUrl(value) {
+  try {
+    const u = new URL(value);
+    return u.protocol === 'http:' || u.protocol === 'https:';
+  } catch (e) {
+    return false;
+  }
+}
+
+// 只接受 http(s) 地址，避免恶意构造的预览链接把 javascript: 等写入页面
+const rawUrl = isHttpUrl(params.get('url') || '') ? params.get('url') : '';
+const pageUrl = isHttpUrl(params.get('page') || '') ? params.get('page') : '';
+const fileName = (params.get('name') || 'preview.html').slice(0, 200);
 
 const frame = document.getElementById('frame');
 const statusEl = document.getElementById('status');
@@ -16,8 +27,13 @@ const btnCopy = document.getElementById('btn-copy');
 
 fileNameEl.textContent = fileName;
 fileNameEl.title = fileName;
-sourceLink.href = pageUrl || rawUrl || '#';
-sourceLink.style.display = pageUrl || rawUrl ? '' : 'none';
+if (pageUrl || rawUrl) {
+  sourceLink.href = pageUrl || rawUrl;
+  sourceLink.style.display = '';
+} else {
+  sourceLink.removeAttribute('href');
+  sourceLink.style.display = 'none';
+}
 
 /**
  * 把远程 HTML 调整为适合本地预览的形式：
@@ -58,7 +74,8 @@ function buildPreviewDocument(source, baseUrl) {
     var raw = a.getAttribute('href') || '';
     if (raw.charAt(0) === '#') {
       e.preventDefault();
-      var id = decodeURIComponent(raw.slice(1));
+      var id = raw.slice(1);
+      try { id = decodeURIComponent(id); } catch (err) {}
       var el = document.getElementById(id) || document.getElementsByName(id)[0];
       if (el) el.scrollIntoView({ block: 'start' });
       return;
@@ -79,6 +96,14 @@ function buildPreviewDocument(source, baseUrl) {
     html += helper;
   }
   return html;
+}
+
+/** 带超时的 fetch，避免网络卡死导致预览页一直 loading */
+function fetchWithTimeout(url, options, timeoutMs) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  return fetch(url, Object.assign({}, options, { signal: controller.signal }))
+    .finally(() => clearTimeout(timer));
 }
 
 let sandboxReady = false;
@@ -130,6 +155,8 @@ function renderInSandbox(html) {
   if (sandboxReady) {
     pendingHtml = null;
     postToSandbox(html);
+  } else {
+    setTimeout(pingSandbox, 1000);
   }
 }
 
@@ -161,18 +188,22 @@ async function resolveCdnBase(rawFileUrl) {
   const repo = segments[1];
   const rest = segments.slice(2);
 
-  // ref 可能包含斜杠，逐个尝试“前 i 段作为 ref”的切分方式
-  for (let i = 1; i < rest.length; i++) {
+  // ref 可能包含斜杠，逐个尝试“前 i 段作为 ref”的切分方式（限制次数避免过多请求）
+  const candidates = [];
+  for (let i = 1; i < rest.length && candidates.length < 8; i++) {
     const ref = rest.slice(0, i).join('/');
     const file = rest.slice(i).join('/');
-    const candidate = `https://cdn.jsdelivr.net/gh/${owner}/${repo}@${ref}/${file}`;
+    candidates.push(`https://cdn.jsdelivr.net/gh/${owner}/${repo}@${ref}/${file}`);
+  }
+
+  for (const candidate of candidates) {
     try {
-      const response = await fetch(candidate, { method: 'HEAD', cache: 'no-store' });
+      const response = await fetchWithTimeout(candidate, { method: 'HEAD', cache: 'no-store' }, 4000);
       if (response.ok) {
         return candidate.slice(0, candidate.lastIndexOf('/') + 1);
       }
     } catch (e) {
-      return null;
+      // 单次探测失败不影响后续候选与最终回退
     }
   }
   return null;
@@ -186,7 +217,7 @@ function setStatus(message, isError) {
 
 async function load() {
   if (!rawUrl) {
-    setStatus('缺少文件地址参数，请从 GitHub / GitLab 文件页面重新打开预览。', true);
+    setStatus('缺少有效的文件地址参数，请从 Git 文件页面重新打开预览。', true);
     return;
   }
 
@@ -194,18 +225,25 @@ async function load() {
   btnReload.disabled = true;
   resetSandbox();
 
+  // 沙箱长时间未就绪时给出可操作的提示
+  setTimeout(() => {
+    if (pendingHtml !== null && !sandboxReady) {
+      setStatus('预览沙箱加载超时，请点击「重新加载」重试。', true);
+    }
+  }, 10000);
+
   try {
-    const response = await fetch(rawUrl, {
+    const response = await fetchWithTimeout(rawUrl, {
       credentials: 'include',
       redirect: 'follow',
       cache: 'no-store'
-    });
+    }, 30000);
     if (!response.ok) {
       throw new Error(`HTTP ${response.status} ${response.statusText || ''}`.trim());
     }
 
     const source = await response.text();
-    const finalUrl = response.url || rawUrl;
+    const finalUrl = isHttpUrl(response.url) ? response.url : rawUrl;
     const lastSlash = finalUrl.lastIndexOf('/');
     const rawBase = lastSlash === -1 ? finalUrl + '/' : finalUrl.slice(0, lastSlash + 1);
 

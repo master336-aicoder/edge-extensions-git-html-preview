@@ -110,7 +110,7 @@ https://github.com/owner/repo/blob/main/demo/index.html
 dist/git-html-preview-v<版本号>.zip
 ```
 
-例如当前版本会生成 `dist/git-html-preview-v1.0.0.zip`。
+例如当前版本会生成 `dist/git-html-preview-v1.1.0.zip`。
 
 ### 方式二：npm 命令
 
@@ -163,6 +163,15 @@ icons/icon128.png
 3. **兼容处理**：移除源 HTML 中已有的 `<base>` 和 CSP meta 标签，注入指向 raw/CDN 目录的 `<base>`，并注入少量辅助脚本用于锚点跳转和链接新窗口打开。
 4. **沙箱渲染**：通过 `postMessage` 把 HTML 交给 `sandbox.html`。该页面在 manifest 的 `sandbox.pages` 中声明，拥有独立 origin 和宽松 CSP，因此内联/外部脚本都能执行，同时无法访问扩展 API 与站点数据。
 5. **就绪握手**：父页带代际编号 `ping`，沙箱页回 `ready`，父页收到后才发送渲染内容，避免首次打开时消息发进旧文档导致空白。
+
+### 健壮性加固
+
+- 所有 URL 判断只看 `pathname`，忽略查询参数与片段；只接受 `http:` / `https:` 地址，拒绝 `javascript:` 等协议
+- 工具栏图标的兜底逻辑会再次校验扩展名，避免把 `.js` 等非 HTML 文件误当作预览目标
+- 下载与 CDN 探测均设置超时，网络异常不会让预览页一直卡在 loading
+- 内容脚本按 URL 缓存解析结果，并只在疑似 Git 源文件页面监听 DOM 变化，降低全站点注入的性能开销
+- 扩展重载后消息发送失败会被安全处理，不再产生未捕获异常
+- 页内锚点解码和 Raw 链接检索都做了异常兜底
 
 > 为什么不用 `srcdoc` 或 `data:` URL：两者都会继承创建方的 CSP。GitHub 的严格 CSP 和扩展页默认 `script-src 'self'` 都会阻止预览文件中的脚本执行。
 
